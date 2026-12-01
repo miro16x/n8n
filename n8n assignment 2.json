@@ -1,0 +1,324 @@
+{
+  "name": "n8n assignment 2",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "e65ba567-c693-4ebb-8f5d-df89d3be7bb0",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "d943baec-016a-443c-90de-2aacb32f062f",
+      "name": "Webhook",
+      "webhookId": "e65ba567-c693-4ebb-8f5d-df89d3be7bb0"
+    },
+    {
+      "parameters": {
+        "url": "https://newsapi.org/v2/everything",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "={{ $json.body.question }}"
+            },
+            {
+              "name": "pageSize",
+              "value": "6"
+            },
+            {
+              "name": "language",
+              "value": "en"
+            },
+            {
+              "name": "sortBy",
+              "value": "relevancy"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "a994d00980924d3395449f5d802ba73a"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "1fa0b3f3-9f7c-433a-9419-00fb3861c643",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "jsCode": "const articles = $input.first().json.articles || [];\nconst question = $('Webhook').first().json.body.question;\n\nreturn articles\n  .filter(article => article.title && article.title !== '[Removed]' && (article.content || article.description))\n  .slice(0, 5)\n  .map(article => {\n    const rawText = `${article.description || ''}\\n${article.content || ''}`.trim();\n    return {\n      json: {\n        question: question,\n        title: article.title,\n        source: article.source?.name || 'Unknown Source',\n        url: article.url || '',\n        text: rawText.slice(0, 2000) // Required <= 2,000 char limit\n      }\n    };\n  });"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "0f968a50-2f80-40cf-abc7-2e1220b8d233",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "c7b07921-3db5-4136-91ad-fba8a549178f",
+              "leftValue": "={{ $json.text }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        640,
+        -16
+      ],
+      "id": "8054fdc7-cfeb-4327-a451-880c68a82321",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list",
+          "cachedResultName": "GPT-4O-MINI"
+        },
+        "responses": {
+          "values": [
+            {
+              "content": "=Research Question: {{ $json.question }}\n\nAnalyze the following article and provide a concise 3-4 sentence summary highlighting key facts, data points, and relevance to the research question. Do not invent facts not present in the text.\n\nTitle: {{ $json.title }}\nSource: {{ $json.source }}\nContent: {{ $json.text }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        736,
+        -112
+      ],
+      "id": "1358e4d4-0b40-4739-a45a-190bbfc3f14f",
+      "name": "Message a model",
+      "credentials": {
+        "openAiApi": {
+          "id": "ecSg8Ml8e9Vf6bA7",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const aiItems = $input.all();\nconst sourceItems = $('If').all();\n\nreturn aiItems.map((item, index) => {\n  const src = sourceItems[index]?.json || {};\n  // Handles standard OpenAI node output text field\n  const summaryText = item.json.message?.content || item.json.text || item.json.output || JSON.stringify(item.json);\n  return {\n    json: {\n      title: src.title,\n      source: src.source,\n      url: src.url,\n      summary: summaryText\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        976,
+        -112
+      ],
+      "id": "04a44153-0a88-4080-9eb7-05365ea08d37",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst question = $('Webhook').first().json.body.question;\n\nconst combinedSources = items.map((item, idx) => {\n  const d = item.json;\n  return `Source ${idx + 1}: ${d.title} (${d.source})\\nURL: ${d.url}\\nSummary: ${d.summary}`;\n}).join('\\n\\n---\\n\\n');\n\nreturn [\n  {\n    json: {\n      question: question,\n      sourceCount: items.length,\n      aggregatedSummaries: combinedSources\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        -112
+      ],
+      "id": "c7d28120-7d75-437a-a639-763ff083beb6",
+      "name": "Code in JavaScript2"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list",
+          "cachedResultName": "GPT-4O-MINI"
+        },
+        "responses": {
+          "values": [
+            {
+              "content": "=You are an AI Research Assistant. Based ONLY on the source summaries provided below, write a structured research brief answering the research question.\n\nFormat your response with these exact four headings:\n1. Research Question\n2. Key Findings\n3. Major Themes\n4. Conclusion\n\nResearch Question: {{ $json.question }}\n\nSource Summaries:\n{{ $json.aggregatedSummaries }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        1328,
+        -112
+      ],
+      "id": "690803e9-c290-402d-b84b-22e3054999de",
+      "name": "Message a model1",
+      "credentials": {
+        "openAiApi": {
+          "id": "ecSg8Ml8e9Vf6bA7",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"status\": \"success\",\n  \"research_question\": {{ JSON.stringify($('Webhook').first().json.body?.question || $('Webhook').first().json.question || \"\") }},\n  \"sources_analyzed\": {{ $('Code in JavaScript1').first().json.sourceCount || 0 }},\n  \"report\": {{ JSON.stringify($json.message?.content || $json.text || $json.output || \"No report generated\") }}\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1696,
+        -112
+      ],
+      "id": "a54e04fc-fcdc-49c1-af48-3dc8286edf93",
+      "name": "Respond to Webhook"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript2": {
+      "main": [
+        [
+          {
+            "node": "Message a model1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model1": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "8f0eba89-f5ba-4d75-9b30-27093a12b722",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "24acb80de92a93eb43e26c07b5f7c5f6cf594ee2686e1ea463a809fc2cd509a6"
+  },
+  "nodeGroups": [],
+  "id": "VcBE0VqwfqEkT3V7",
+  "tags": []
+}
